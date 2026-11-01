@@ -246,8 +246,8 @@ const vpn = {
     try { const r = await waitReq((id) => A.publicIp(id)); const j = JSON.parse(r.data || '{}'); return { ip: j.ip, country: j.country, cc: (j.country_code || '').toLowerCase() }; }
     catch { return {}; }
   },
-  getSettings() { try { return Promise.resolve(JSON.parse(A.getSettings() || '{}')); } catch { return Promise.resolve({}); } },
-  setSettings(patch) { S.settings = Object.assign(S.settings || {}, patch); try { A.setSettings(JSON.stringify(S.settings)); } catch {} return Promise.resolve(S.settings); },
+  getSettings() { let s = {}; try { s = JSON.parse(localStorage.getItem('settings') || '{}'); } catch {} return Promise.resolve(s); },
+  setSettings(patch) { S.settings = Object.assign(S.settings || {}, patch); try { localStorage.setItem('settings', JSON.stringify(S.settings)); } catch {} return Promise.resolve(S.settings); },
   on(ch, cb) { __listeners[ch] = cb; },
 };
 
@@ -468,13 +468,17 @@ function renderSettings() {
 }
 
 // ---------- init ----------
-(async () => {
-  S.settings = await vpn.getSettings();
-  if (S.settings.smartConnect === undefined) { S.settings.smartConnect = true; vpn.setSettings({ smartConnect: true }); }
-  renderSettings(); renderState(); refreshIp();
-  await load(false);
-  if (S.settings.autoConnect && S.state === 'disconnected') doConnect();
-})();
+function boot() {
+  try { S.settings = JSON.parse(localStorage.getItem('settings') || '{}'); } catch { S.settings = {}; }
+  if (S.settings.smartConnect === undefined) { S.settings.smartConnect = true; try { localStorage.setItem('settings', JSON.stringify(S.settings)); } catch {} }
+  // ارسم الواجهة فوراً (لا شاشة بيضاء مهما تأخّر أي شيء آخر)
+  try { renderSettings(); } catch (e) {}
+  try { renderState(); } catch (e) {}
+  // الباقي غير متزامن ولا يؤثر على ظهور الواجهة
+  setTimeout(() => { try { refreshIp(); } catch (e) {} }, 300);
+  setTimeout(() => { load(false).then(() => { if (S.settings.autoConnect && S.state === 'disconnected') doConnect(); }); }, 100);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
 </script>
 </body>

@@ -42,17 +42,19 @@ class ExternalVpn(private val ctx: Context) {
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             api = IOpenVPNAPIService.Stub.asInterface(service)
-            try {
-                val i = api?.prepare(ctx.packageName)
-                if (i != null) {
-                    // يحتاج موافقة المستخدم لاستخدام واجهة OpenVPN
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    pendingPermission?.invoke(i)
-                } else {
-                    api?.registerStatusCallback(callback)
-                    onReady?.invoke()
-                }
-            } catch (_: RemoteException) {}
+            // نداءات binder متزامنة — نشغّلها خارج الخيط الرئيسي لتفادي التجمّد
+            Thread {
+                try {
+                    val i = api?.prepare(ctx.packageName)
+                    if (i != null) {
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        pendingPermission?.invoke(i)
+                    } else {
+                        api?.registerStatusCallback(callback)
+                        onReady?.invoke()
+                    }
+                } catch (_: Exception) {}
+            }.start()
         }
         override fun onServiceDisconnected(name: ComponentName?) {
             api = null; listener?.onServiceGone()

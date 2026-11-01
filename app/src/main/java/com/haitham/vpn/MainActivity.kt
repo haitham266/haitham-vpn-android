@@ -61,10 +61,15 @@ class MainActivity : AppCompatActivity() {
                     push("vpn:state", JSONObject().put("state", "disconnected").put("error", "ENGINE_MISSING"))
                 }
             }
-            ev.bind(
-                onReady = { push("engine:ready", JSONObject().put("ok", true)) },
-                onNeedPermission = { intent -> runOnUiThread { apiConsent.launch(intent) } }
-            )
+            // تأجيل ربط المحرك حتى تُرسم الواجهة أولاً (يمنع التجمّد عند الإقلاع)
+            web.postDelayed({
+                try {
+                    ev.bind(
+                        onReady = { push("engine:ready", JSONObject().put("ok", true)) },
+                        onNeedPermission = { intent -> runOnUiThread { apiConsent.launch(intent) } }
+                    )
+                } catch (_: Throwable) {}
+            }, 600)
         } catch (e: Throwable) {
             showFatal(e)
         }
