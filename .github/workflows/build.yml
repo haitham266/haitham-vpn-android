@@ -21,6 +21,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -28,9 +33,6 @@ jobs:
 
       - name: Accept SDK licenses
         run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
-
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
 
       - name: Generate signing keystore
         run: |
@@ -46,7 +48,7 @@ jobs:
           KEYSTORE_PASSWORD: haitham123
           KEY_ALIAS: haitham
           KEY_PASSWORD: haitham123
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: gradle :app:assembleRelease --stacktrace --no-daemon
 
       - name: Locate APK
         id: apk
