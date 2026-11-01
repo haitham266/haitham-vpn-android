@@ -11,8 +11,8 @@ android {
         applicationId "com.haitham.vpn"
         minSdk 21
         targetSdk 34
-        versionCode 4
-        versionName "1.0.3"
+        versionCode 5
+        versionName "1.0.4"
         buildConfigField "String", "SERVERS_URL_1", "\"https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@main/data/vpngate.csv\""
         buildConfigField "String", "SERVERS_URL_2", "\"https://raw.githubusercontent.com/GeorgeXie2333/vpngate-list-mirror/main/data/vpngate.csv\""
         buildConfigField "String", "SERVERS_URL_3", "\"https://fastly.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@main/data/vpngate.csv\""

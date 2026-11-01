@@ -44,17 +44,27 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         // أي خطأ غير متوقّع يُعرض على الشاشة بدل أن يُغلق التطبيق
         Thread.setDefaultUncaughtExceptionHandler { _, e -> runOnUiThread { showFatal(e) } }
-        try {
-            // طبقة أصلية داكنة مع نص حالة — تظهر فوراً فلا شاشة بيضاء مهما صار
-            val root = android.widget.FrameLayout(this)
-            root.setBackgroundColor(0xFF0b1020.toInt())
-            status = android.widget.TextView(this).apply {
-                text = "Haitham VPN\nيبدأ التشغيل..."
-                setTextColor(0xFFBFC8E6.toInt()); textSize = 14f
-                setPadding(40, 120, 40, 40); setTextIsSelectable(true)
-            }
-            root.addView(status)
+        // 1) ارسم شاشة أصلية فوراً مع رقم النسخة — قبل أي شيء آخر
+        val rootLayout = android.widget.FrameLayout(this)
+        rootLayout.setBackgroundColor(0xFF0b1020.toInt())
+        status = android.widget.TextView(this).apply {
+            text = "Haitham VPN  v${BuildConfig.VERSION_NAME}\nيبدأ التشغيل..."
+            setTextColor(0xFFBFC8E6.toInt()); textSize = 15f
+            setPadding(48, 140, 48, 40); setTextIsSelectable(true)
+        }
+        rootLayout.addView(status)
+        root = rootLayout
+        setContentView(rootLayout)
 
+        // 2) أنشئ WebView بعد أول رسم (لا يؤخّر ظهور الشاشة)
+        rootLayout.post { initWebView() }
+    }
+
+    private lateinit var root: android.widget.FrameLayout
+
+    @SuppressWarnings("SetJavaScriptEnabled")
+    private fun initWebView() {
+        try {
             web = WebView(this)
             web.setBackgroundColor(0xFF0b1020.toInt())
             web.settings.apply {
@@ -79,13 +89,11 @@ class MainActivity : AppCompatActivity() {
             }
             web.addJavascriptInterface(Bridge(), "Android")
             root.addView(web)
-            setContentView(root)
             web.loadUrl("file:///android_asset/index.html")
 
-            // لو ما حمّلت الصفحة خلال 8 ثوانٍ، اعرض ذلك بدل الانتظار
             web.postDelayed({
                 if (status?.visibility == android.view.View.VISIBLE)
-                    diag("الصفحة لم تُحمّل خلال 8 ثوانٍ. تأكد من تحديث متصفح النظام (Android System WebView).")
+                    diag("الصفحة لم تُحمّل خلال 8 ثوانٍ. حدّث \"Android System WebView\" من المتجر.")
             }, 8000)
 
             ev = ExternalVpn(this)

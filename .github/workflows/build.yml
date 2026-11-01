@@ -76,7 +76,7 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: Haitham VPN v1.0.3
+          tag_name: v1.0.4
+          name: Haitham VPN v1.0.4
           files: ${{ steps.apk.outputs.path }}
           fail_on_unmatched_files: false
