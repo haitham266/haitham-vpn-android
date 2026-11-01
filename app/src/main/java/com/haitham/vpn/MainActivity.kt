@@ -19,6 +19,7 @@ import java.net.URL
 class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
+    private var status: android.widget.TextView? = null
     private val scope = CoroutineScope(Dispatchers.Main)
     private lateinit var ev: ExternalVpn
     private val prefs by lazy { getSharedPreferences("haitham", Context.MODE_PRIVATE) }
@@ -44,15 +45,48 @@ class MainActivity : AppCompatActivity() {
         // أي خطأ غير متوقّع يُعرض على الشاشة بدل أن يُغلق التطبيق
         Thread.setDefaultUncaughtExceptionHandler { _, e -> runOnUiThread { showFatal(e) } }
         try {
+            // طبقة أصلية داكنة مع نص حالة — تظهر فوراً فلا شاشة بيضاء مهما صار
+            val root = android.widget.FrameLayout(this)
+            root.setBackgroundColor(0xFF0b1020.toInt())
+            status = android.widget.TextView(this).apply {
+                text = "Haitham VPN\nيبدأ التشغيل..."
+                setTextColor(0xFFBFC8E6.toInt()); textSize = 14f
+                setPadding(40, 120, 40, 40); setTextIsSelectable(true)
+            }
+            root.addView(status)
+
             web = WebView(this)
-            setContentView(web)
+            web.setBackgroundColor(0xFF0b1020.toInt())
             web.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 cacheMode = WebSettings.LOAD_NO_CACHE
             }
+            web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    status?.visibility = android.view.View.GONE
+                }
+                override fun onReceivedError(view: WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
+                    if (req?.isForMainFrame == true) diag("WebView error: ${err?.errorCode} ${err?.description}")
+                }
+            }
+            web.webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+                    if (m?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR)
+                        diag("JS error: ${m.message()} @${m.lineNumber()}")
+                    return true
+                }
+            }
             web.addJavascriptInterface(Bridge(), "Android")
+            root.addView(web)
+            setContentView(root)
             web.loadUrl("file:///android_asset/index.html")
+
+            // لو ما حمّلت الصفحة خلال 8 ثوانٍ، اعرض ذلك بدل الانتظار
+            web.postDelayed({
+                if (status?.visibility == android.view.View.VISIBLE)
+                    diag("الصفحة لم تُحمّل خلال 8 ثوانٍ. تأكد من تحديث متصفح النظام (Android System WebView).")
+            }, 8000)
 
             ev = ExternalVpn(this)
             ev.listener = object : ExternalVpn.Listener {
@@ -72,6 +106,16 @@ class MainActivity : AppCompatActivity() {
             }, 600)
         } catch (e: Throwable) {
             showFatal(e)
+        }
+    }
+
+    private fun diag(msg: String) {
+        runOnUiThread {
+            status?.apply {
+                visibility = android.view.View.VISIBLE
+                bringToFront()
+                text = "Haitham VPN — تشخيص\n\n$msg"
+            }
         }
     }
 

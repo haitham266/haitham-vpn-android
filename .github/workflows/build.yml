@@ -34,17 +34,26 @@ jobs:
       - name: Accept SDK licenses
         run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
-      - name: Generate signing keystore
+      # مفتاح توقيع ثابت محفوظ في ذاكرة GitHub المؤقتة (نفس التوقيع بين الإصدارات)
+      - name: Cache signing keystore
+        id: kscache
+        uses: actions/cache@v4
+        with:
+          path: haitham-release.jks
+          key: haitham-signing-keystore-v1
+
+      - name: Generate keystore (first time only)
+        if: steps.kscache.outputs.cache-hit != 'true'
         run: |
           keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/haitham.jks" \
+            -keystore "$GITHUB_WORKSPACE/haitham-release.jks" \
             -storepass haitham123 -keypass haitham123 \
             -alias haitham -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Haitham VPN, OU=Mobile, O=Haitham, L=Sanaa, C=YE"
 
       - name: Build release APK
         env:
-          KEYSTORE_FILE: ${{ runner.temp }}/haitham.jks
+          KEYSTORE_FILE: ${{ github.workspace }}/haitham-release.jks
           KEYSTORE_PASSWORD: haitham123
           KEY_ALIAS: haitham
           KEY_PASSWORD: haitham123
@@ -67,7 +76,7 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: Haitham VPN v1.0.2
+          tag_name: v1.0.3
+          name: Haitham VPN v1.0.3
           files: ${{ steps.apk.outputs.path }}
           fail_on_unmatched_files: false
