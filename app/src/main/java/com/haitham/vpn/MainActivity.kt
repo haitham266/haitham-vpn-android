@@ -19,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -115,7 +116,11 @@ class MainActivity : AppCompatActivity() {
                     error != null -> { pendingConfig = null; fail(if (error == "ENGINE_NOT_BOUND") "ENGINE_MISSING" else error) }
                     consent != null -> safeLaunch { apiConsent.launch(consent) }
                     vpnPerm != null -> safeLaunch { vpnConsent.launch(vpnPerm) }
-                    else -> { pendingConfig = null /* بدأ الاتصال؛ الحالة تصل عبر المستقبل */ }
+                    else -> {
+                        pendingConfig = null
+                        // بدأ المحرك فعلياً — تبدأ مهلة الاتصال القصيرة في الواجهة من الآن
+                        push("vpn:starting", JSONObject().put("ok", true))
+                    }
                 }
             }
         }
@@ -177,6 +182,48 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun installEngine() { runOnUiThread { ev.openEngineInstall() } }
+
+        /** هل يوجد نفق VPN نشط فعلاً في النظام؟ (كشف احتياطي للاتصال) */
+        @JavascriptInterface
+        fun isVpnActive(): Boolean = try {
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                cm.allNetworks.any { n ->
+                    cm.getNetworkCapabilities(n)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+            } else false
+        } catch (_: Throwable) { false }
+
+        /**
+         * يفحص عدة سيرفرات بالتوازي (اتصال TCP بمهلة قصيرة) ويعيد زمن الاستجابة لكل سيرفر يرد.
+         * المدخل: [{"id":..,"ip":..,"port":..}]  — المخرج عبر probe:result: {"id": ms, ...}
+         */
+        @JavascriptInterface
+        fun probe(reqId: String, listJson: String) {
+            scope.launch {
+                val out = withContext(Dispatchers.IO) {
+                    val res = JSONObject()
+                    try {
+                        val arr = org.json.JSONArray(listJson)
+                        val jobs = (0 until arr.length()).map { i ->
+                            val o = arr.getJSONObject(i)
+                            async {
+                                val t0 = System.nanoTime()
+                                try {
+                                    java.net.Socket().use { s ->
+                                        s.connect(java.net.InetSocketAddress(o.getString("ip"), o.getInt("port")), 2500)
+                                    }
+                                    o.getString("id") to ((System.nanoTime() - t0) / 1_000_000)
+                                } catch (_: Throwable) { null }
+                            }
+                        }
+                        jobs.forEach { j -> j.await()?.let { (id, ms) -> res.put(id, ms) } }
+                    } catch (_: Throwable) {}
+                    res
+                }
+                push("probe:result", JSONObject().put("reqId", reqId).put("data", out))
+            }
+        }
 
         @JavascriptInterface
         fun publicIp(reqId: String) {

@@ -200,17 +200,31 @@ const __listeners = {};
 function waitReq(starter) { return new Promise((res) => { const id = 'r' + (++__rid); __hub[id] = res; starter(id); }); }
 window.__native = (channel, json) => {
   let d = {}; try { d = JSON.parse(json || '{}'); } catch {}
-  if (channel === 'servers:result' || channel === 'ip:result') {
+  if (channel === 'servers:result' || channel === 'ip:result' || channel === 'probe:result') {
     const cb = __hub[d.reqId]; if (cb) { delete __hub[d.reqId]; cb(d); } return;
   }
-  if (channel === 'vpn:state') {
-    if (vpn.__connRes) {
-      if (d.state === 'connected') { const r = vpn.__connRes; vpn.__connRes = null; clearTimeout(vpn.__connTo); r({ ok: true }); }
-      else if (d.state === 'disconnected') { const r = vpn.__connRes; vpn.__connRes = null; clearTimeout(vpn.__connTo); r({ ok: false, error: d.error || 'FAILED' }); }
+  // المحرك بدأ فعلياً: من الآن مهلة قصيرة للاتصال
+  if (channel === 'vpn:starting') {
+    if (vpn.__connRes) { vpn.__startedAt = Date.now(); vpn.__sawConnecting = false; vpn.__arm(CONNECT_TIMEOUT_MS); }
+    return;
+  }
+  if (channel === 'vpn:state' && vpn.__connRes) {
+    const hardErr = d.error && d.error !== 'FAILED';               // صلاحيات/محرك/مصادقة — فشل فوري
+    if (d.state === 'connected' && vpn.__startedAt) { vpn.__settle({ ok: true }); }
+    else if (hardErr) { vpn.__settle({ ok: false, error: d.error }); }
+    else if (d.state === 'connecting' && vpn.__startedAt) { vpn.__sawConnecting = true; }
+    else if (d.state === 'disconnected' && vpn.__startedAt && vpn.__sawConnecting && Date.now() - vpn.__startedAt > 2000) {
+      // فشل حقيقي بعد محاولة فعلية (نتجاهل الحالة القديمة التي يرسلها المحرك فور التسجيل)
+      vpn.__settle({ ok: false, error: 'FAILED' });
     }
+    // أثناء المحاولة لا نمرّر حالات "غير متصل" القديمة إلى الواجهة كي لا تُفهم كانقطاع
+    if (d.state === 'disconnected' && !hardErr) return;
   }
   const h = __listeners[channel]; if (h) try { h(d); } catch (e) {}
 };
+
+const CONNECT_TIMEOUT_MS = 22000;   // بعد بدء المحرك: لو ما اتصل خلال 22 ثانية ننتقل لسيرفر أسرع
+const CONSENT_TIMEOUT_MS = 120000;  // قبل البدء: وقت كافٍ لنوافذ الموافقة أول مرة
 
 const A = window.Android || {};
 const vpn = {
@@ -232,11 +246,29 @@ const vpn = {
       // تضمين بيانات الدخول (سيرفرات VPN Gate تستخدم vpn/vpn) داخل الإعداد
       const u = server.user || 'vpn', p = server.pass || 'vpn';
       if (/^\s*auth-user-pass\s*$/m.test(ovpn)) ovpn = ovpn.replace(/^\s*auth-user-pass\s*$/m, `<auth-user-pass>\n${u}\n${p}\n</auth-user-pass>`);
-      vpn.__connRes = res;
-      vpn.__connTo = setTimeout(() => { if (vpn.__connRes) { const r = vpn.__connRes; vpn.__connRes = null; try { A.disconnect(); } catch {} r({ ok: false, error: 'TIMEOUT' }); } }, 90000);
+      // فشل سريع للسيرفر الذي لا يرد بدل الانتظار الطويل
+      ovpn = ovpn.replace(/^\s*(connect-retry|connect-retry-max|connect-timeout|server-poll-timeout)\b.*$/gm, '')
+        + '\nconnect-timeout 8\nconnect-retry 1 1\nconnect-retry-max 1\n';
+      vpn.__connRes = res; vpn.__startedAt = 0; vpn.__sawConnecting = false;
+      vpn.__arm(CONSENT_TIMEOUT_MS);
       try { A.connect(ovpn, server.country || server.host || 'VPN'); }
-      catch (e) { clearTimeout(vpn.__connTo); vpn.__connRes = null; res({ ok: false, error: 'BRIDGE' }); }
+      catch (e) { vpn.__settle({ ok: false, error: 'BRIDGE' }); }
     });
+  },
+  __arm(ms) {
+    clearTimeout(vpn.__connTo);
+    vpn.__connTo = setTimeout(() => { if (vpn.__connRes) { try { A.disconnect(); } catch {} vpn.__settle({ ok: false, error: 'TIMEOUT' }); } }, ms);
+  },
+  __settle(result) {
+    const r = vpn.__connRes; if (!r) return;
+    vpn.__connRes = null; vpn.__startedAt = 0; clearTimeout(vpn.__connTo); r(result);
+  },
+  probe(list) {
+    if (!A.probe || !list.length) return Promise.resolve(null);
+    return Promise.race([
+      waitReq((id) => A.probe(id, JSON.stringify(list))).then((r) => r.data || {}),
+      new Promise((ok) => setTimeout(() => ok(null), 6000)),
+    ]);
   },
   disconnect() { try { A.disconnect(); } catch {} return Promise.resolve({ ok: true }); },
   status() { return Promise.resolve({ state: 'disconnected' }); },
@@ -271,9 +303,10 @@ function parseVpnGate(text) {
     if (f.length < 15 || !f[14]) continue;
     let cfg; try { cfg = decodeURIComponent(escape(atob(f[14]))); } catch { try { cfg = atob(f[14]); } catch { continue; } }
     const proto = /^\s*proto\s+tcp/m.test(cfg) ? 'TCP' : 'UDP';
+    const rm = cfg.match(/^\s*remote\s+(\S+)\s+(\d+)/m);
     servers.push({
       id: 'vg-' + f[0] + '-' + f[1], source: 'public',
-      host: f[0], ip: f[1], score: +f[2] || 0, ping: +f[3] || 0, speed: +f[4] || 0,
+      host: f[0], ip: rm ? rm[1] : f[1], port: rm ? +rm[2] : 0, score: +f[2] || 0, ping: +f[3] || 0, speed: +f[4] || 0,
       country: f[5], cc: (f[6] || '').toLowerCase(), proto, config: f[14],
     });
   }
@@ -344,11 +377,25 @@ function filtered() {
   if (S.q) { const q = S.q.toLowerCase(); list = list.filter((s) => (s.country + ' ' + s.cc + ' ' + s.host).toLowerCase().includes(q)); }
   return list;
 }
-function bestServers() { return filtered().slice().sort((a, b) => b.score - a.score); }
+function msOf(s) { return S.probe && S.probe[s.id] != null ? S.probe[s.id] : null; }
+function bestServers() {
+  const list = filtered().slice();
+  if (!S.probe) return list.sort((a, b) => b.score - a.score);
+  const tested = S.probedIds || new Set();
+  const key = (s) => msOf(s) != null ? [0, msOf(s)] : (tested.has(s.id) ? [2, -s.score] : [1, -s.score]);
+  return list.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1]; });
+}
+// يفحص أفضل 40 سيرفر TCP بالتوازي من شبكتك ويرتّبها حسب سرعة الرد الفعلية
+async function probeServers() {
+  const cands = S.servers.filter((s) => s.proto === 'TCP' && s.port).sort((a, b) => b.score - a.score).slice(0, 40);
+  if (!cands.length) return;
+  const data = await vpn.probe(cands.map((s) => ({ id: s.id, ip: s.ip, port: s.port })));
+  if (data) { S.probe = data; S.probedIds = new Set(cands.map((s) => s.id)); S.probeTime = Date.now(); try { renderServers(); } catch (e) {} }
+}
 function srow(s) {
   const r = document.createElement('div'); r.className = 'srow'; r.dataset.id = s.id;
   const speed = s.speed ? (s.speed / 1e6).toFixed(0) + ' Mbps' : '';
-  r.innerHTML = `${pingBars(s.ping)}<span class="h"></span><span class="tag">${s.proto}</span><span class="ms">${s.ping ? s.ping + 'ms' : speed}</span>`;
+  r.innerHTML = `${pingBars(msOf(s) != null ? msOf(s) : s.ping)}<span class="h"></span><span class="tag">${s.proto}</span><span class="ms">${msOf(s) != null ? msOf(s) + 'ms' : (s.ping ? s.ping + 'ms' : speed)}</span>`;
   r.querySelector('.h').textContent = `${s.host} · ${speed}`;
   r.onclick = (e) => { e.stopPropagation(); pick(s, true); };
   return r;
@@ -402,7 +449,7 @@ function buildQueue(pref) {
   if (pref) {
     add(best.find((x) => x.id === pref.id) || pref);
     if (!S.settings.smartConnect) return q;
-    best.filter((x) => x.cc === pref.cc).sort((a, b) => (a.ping || 999) - (b.ping || 999)).forEach(add);
+    best.filter((x) => x.cc === pref.cc).forEach(add);   // مرتّبة مسبقاً حسب سرعة الرد الفعلية
   }
   best.forEach(add);
   return q;
@@ -413,7 +460,8 @@ async function doConnect() {
   showErr(null);
   const eng = await vpn.checkEngine();
   if (!eng.installed) { showErr('ENGINE_MISSING'); return; }
-  S.keepOn = true;
+  S.keepOn = true; S.reconnecting = true; renderState();
+  if (!S.probeTime || Date.now() - S.probeTime > 3 * 60 * 1000) { try { await probeServers(); } catch (e) {} }
   supervise(S.selected);
 }
 async function supervise(preferred) {
@@ -477,7 +525,7 @@ function boot() {
   try { renderState(); } catch (e) {}
   // الباقي غير متزامن ولا يؤثر على ظهور الواجهة
   setTimeout(() => { try { refreshIp(); } catch (e) {} }, 300);
-  setTimeout(() => { load(false).then(() => { if (S.settings.autoConnect && S.state === 'disconnected') doConnect(); }); }, 100);
+  setTimeout(() => { load(false).then(() => { probeServers(); if (S.settings.autoConnect && S.state === 'disconnected') doConnect(); }); }, 100);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
