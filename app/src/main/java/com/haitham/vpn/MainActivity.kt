@@ -1,15 +1,24 @@
 package com.haitham.vpn
 
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -18,143 +27,123 @@ import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var web: WebView
-    private var status: android.widget.TextView? = null
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private var web: WebView? = null
+    private var status: TextView? = null
+    private lateinit var root: FrameLayout
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var ev: ExternalVpn
-    private val prefs by lazy { getSharedPreferences("haitham", Context.MODE_PRIVATE) }
 
-    private var pendingConfig: String? = null
+    /** إعداد الاتصال المنتظر لحين رجوع المستخدم من شاشة موافقة. */
+    @Volatile private var pendingConfig: String? = null
 
-    // موافقة واجهة OpenVPN الخارجية
-    private val apiConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        ev.onPermissionGranted()
-        pendingConfig?.let { cfg -> startAfterVpnPrep(cfg) }
+    // موافقة واجهة OpenVPN (مرة واحدة فقط)
+    private val apiConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val cfg = pendingConfig
+        if (r.resultCode == RESULT_OK && cfg != null) startConnect(cfg)
+        else { pendingConfig = null; fail("PERMISSION") }
     }
+
     // إذن نظام الـ VPN
     private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val cfg = pendingConfig
-        pendingConfig = null
-        if (r.resultCode == RESULT_OK && cfg != null) ev.start(cfg)
-        else push("vpn:state", JSONObject().put("state", "disconnected").put("error", "PERMISSION"))
+        if (r.resultCode == RESULT_OK && cfg != null) startConnect(cfg)
+        else { pendingConfig = null; fail("PERMISSION") }
     }
 
-    @SuppressWarnings("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // أي خطأ غير متوقّع يُعرض على الشاشة بدل أن يُغلق التطبيق
         Thread.setDefaultUncaughtExceptionHandler { _, e -> runOnUiThread { showFatal(e) } }
-        // 1) ارسم شاشة أصلية فوراً مع رقم النسخة — قبل أي شيء آخر
-        val rootLayout = android.widget.FrameLayout(this)
-        rootLayout.setBackgroundColor(0xFF0b1020.toInt())
-        status = android.widget.TextView(this).apply {
+
+        // شاشة أصلية فوراً
+        root = FrameLayout(this).apply { setBackgroundColor(0xFF0b1020.toInt()) }
+        status = TextView(this).apply {
             text = "Haitham VPN  v${BuildConfig.VERSION_NAME}\nيبدأ التشغيل..."
             setTextColor(0xFFBFC8E6.toInt()); textSize = 15f
             setPadding(48, 140, 48, 40); setTextIsSelectable(true)
         }
-        rootLayout.addView(status)
-        root = rootLayout
-        setContentView(rootLayout)
+        root.addView(status)
+        setContentView(root)
 
-        // 2) أنشئ WebView بعد أول رسم (لا يؤخّر ظهور الشاشة)
-        rootLayout.post { initWebView() }
+        ev = ExternalVpn(applicationContext)
+        ev.listener = object : ExternalVpn.Listener {
+            override fun onStatus(state: String, level: String) = pushState(state, level)
+            override fun onServiceGone() {}
+        }
+
+        root.post { initWebView() }
+        // ربط المحرك فقط (بدون أي طلب موافقة) بعد ظهور الواجهة
+        root.postDelayed({ try { ev.bind() } catch (_: Throwable) {} }, 800)
     }
 
-    private lateinit var root: android.widget.FrameLayout
-
-    @SuppressWarnings("SetJavaScriptEnabled")
+    @Suppress("SetJavaScriptEnabled")
     private fun initWebView() {
         try {
-            web = WebView(this)
-            web.setBackgroundColor(0xFF0b1020.toInt())
-            web.settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                cacheMode = WebSettings.LOAD_NO_CACHE
-            }
-            web.webViewClient = object : android.webkit.WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    status?.visibility = android.view.View.GONE
-                }
-                override fun onReceivedError(view: WebView?, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
+            val w = WebView(this)
+            web = w
+            w.setBackgroundColor(0xFF0b1020.toInt())
+            w.settings.javaScriptEnabled = true
+            w.settings.domStorageEnabled = true
+            w.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            w.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) { status?.visibility = View.GONE }
+                override fun onReceivedError(view: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
                     if (req?.isForMainFrame == true) diag("WebView error: ${err?.errorCode} ${err?.description}")
                 }
             }
-            web.webChromeClient = object : android.webkit.WebChromeClient() {
-                override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
-                    if (m?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR)
-                        diag("JS error: ${m.message()} @${m.lineNumber()}")
-                    return true
-                }
+            w.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage?): Boolean = true
             }
-            web.addJavascriptInterface(Bridge(), "Android")
-            root.addView(web)
-            web.loadUrl("file:///android_asset/index.html")
-
-            web.postDelayed({
-                if (status?.visibility == android.view.View.VISIBLE)
-                    diag("الصفحة لم تُحمّل خلال 8 ثوانٍ. حدّث \"Android System WebView\" من المتجر.")
-            }, 8000)
-
-            ev = ExternalVpn(this)
-            ev.listener = object : ExternalVpn.Listener {
-                override fun onStatus(state: String, level: String) = pushState(state, level)
-                override fun onServiceGone() {
-                    push("vpn:state", JSONObject().put("state", "disconnected").put("error", "ENGINE_MISSING"))
-                }
-            }
-            // تأجيل ربط المحرك حتى تُرسم الواجهة أولاً (يمنع التجمّد عند الإقلاع)
-            web.postDelayed({
-                try {
-                    ev.bind(
-                        onReady = { push("engine:ready", JSONObject().put("ok", true)) },
-                        onNeedPermission = { intent -> runOnUiThread { apiConsent.launch(intent) } }
-                    )
-                } catch (_: Throwable) {}
-            }, 600)
+            w.addJavascriptInterface(Bridge(), "Android")
+            root.addView(w)
+            w.loadUrl("file:///android_asset/index.html")
         } catch (e: Throwable) {
             showFatal(e)
         }
     }
 
-    private fun diag(msg: String) {
-        runOnUiThread {
-            status?.apply {
-                visibility = android.view.View.VISIBLE
-                bringToFront()
-                text = "Haitham VPN — تشخيص\n\n$msg"
+    override fun onDestroy() {
+        try { ev.unbind() } catch (_: Throwable) {}
+        super.onDestroy()
+    }
+
+    // ---------- الاتصال ----------
+    private fun startConnect(cfg: String) {
+        pendingConfig = cfg
+        ev.prepareAndStart(cfg) { consent, vpnPerm, error ->
+            runOnUiThread {
+                when {
+                    error != null -> { pendingConfig = null; fail(if (error == "ENGINE_NOT_BOUND") "ENGINE_MISSING" else error) }
+                    consent != null -> safeLaunch { apiConsent.launch(consent) }
+                    vpnPerm != null -> safeLaunch { vpnConsent.launch(vpnPerm) }
+                    else -> { pendingConfig = null /* بدأ الاتصال؛ الحالة تصل عبر المستقبل */ }
+                }
             }
         }
     }
 
-    private fun showFatal(e: Throwable) {
-        try {
-            val tv = android.widget.TextView(this).apply {
-                text = "Haitham VPN - خطأ عند التشغيل\n\n" + android.util.Log.getStackTraceString(e)
-                setTextColor(0xFFFFFFFF.toInt())
-                setBackgroundColor(0xFF0b1020.toInt())
-                textSize = 12f
-                setPadding(24, 48, 24, 24)
-                setTextIsSelectable(true)
-            }
-            setContentView(android.widget.ScrollView(this).apply { addView(tv) })
-        } catch (_: Throwable) {}
+    private fun safeLaunch(block: () -> Unit) {
+        try { block() } catch (e: Throwable) { pendingConfig = null; fail("LAUNCH: ${e.message}") }
     }
 
-    override fun onDestroy() { ev.unbind(); super.onDestroy() }
+    private fun fail(code: String) {
+        push("vpn:state", JSONObject().put("state", "disconnected").put("error", code))
+    }
 
+    // ---------- الجسر إلى الواجهة ----------
     private fun push(channel: String, data: JSONObject) {
         runOnUiThread {
-            val js = "window.__native && window.__native(${JSONObject.quote(channel)}, ${JSONObject.quote(data.toString())})"
-            web.evaluateJavascript(js, null)
+            try {
+                val js = "window.__native && window.__native(${JSONObject.quote(channel)}, ${JSONObject.quote(data.toString())})"
+                web?.evaluateJavascript(js, null)
+            } catch (_: Throwable) {}
         }
     }
 
     private fun pushState(state: String, level: String) {
         val s = when {
-            level.contains("CONNECTED") && !level.contains("NOT") -> "connected"
-            level.contains("NOTCONNECTED") || state == "NOPROCESS" || state == "DISCONNECTED" -> "disconnected"
             level.contains("AUTH_FAILED") || state == "AUTH_FAILED" -> "authfail"
+            level == "LEVEL_CONNECTED" -> "connected"
+            level.contains("NOTCONNECTED") || state == "NOPROCESS" || state == "EXITING" -> "disconnected"
             else -> "connecting"
         }
         val o = JSONObject().put("raw", state).put("lvl", level)
@@ -162,30 +151,22 @@ class MainActivity : AppCompatActivity() {
         push("vpn:state", o)
     }
 
-    private fun startAfterVpnPrep(cfg: String) {
-        val prep = ev.prepareVpnService()
-        if (prep != null) {
-            pendingConfig = cfg
-            runOnUiThread { vpnConsent.launch(prep) }
-        } else {
-            pendingConfig = null
-            ev.start(cfg)
-        }
-    }
-
     inner class Bridge {
         @JavascriptInterface
         fun fetchServers(reqId: String) {
             scope.launch {
-                val csv = withContext(Dispatchers.IO) { ServerRepo.fetchCsv() }
+                val csv = withContext(Dispatchers.IO) { try { ServerRepo.fetchCsv() } catch (_: Throwable) { null } }
                 push("servers:result", JSONObject().put("reqId", reqId).put("csv", csv ?: ""))
             }
         }
 
         @JavascriptInterface
         fun connect(ovpn: String, name: String) {
-            if (!ev.isEngineInstalled()) { push("vpn:state", JSONObject().put("state", "disconnected").put("error", "ENGINE_MISSING")); return }
-            startAfterVpnPrep(ovpn)
+            runOnUiThread {
+                if (!ev.isEngineInstalled()) { fail("ENGINE_MISSING"); return@runOnUiThread }
+                ev.bind()
+                startConnect(ovpn)
+            }
         }
 
         @JavascriptInterface
@@ -196,12 +177,6 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun installEngine() { runOnUiThread { ev.openEngineInstall() } }
-
-        @JavascriptInterface
-        fun getSettings(): String = prefs.getString("settings", "{}") ?: "{}"
-
-        @JavascriptInterface
-        fun setSettings(json: String) { prefs.edit().putString("settings", json).apply() }
 
         @JavascriptInterface
         fun publicIp(reqId: String) {
@@ -221,8 +196,26 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (c.responseCode / 100 == 2) { val t = c.inputStream.bufferedReader().use { it.readText() }; c.disconnect(); return t }
                 c.disconnect()
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
         return "{}"
+    }
+
+    // ---------- تشخيص ----------
+    private fun diag(msg: String) {
+        runOnUiThread {
+            status?.apply { visibility = View.VISIBLE; bringToFront(); text = "Haitham VPN — تشخيص\n\n$msg" }
+        }
+    }
+
+    private fun showFatal(e: Throwable) {
+        try {
+            val tv = TextView(this).apply {
+                text = "Haitham VPN v${BuildConfig.VERSION_NAME} - خطأ\n\n" + android.util.Log.getStackTraceString(e)
+                setTextColor(0xFFFFFFFF.toInt()); setBackgroundColor(0xFF0b1020.toInt())
+                textSize = 12f; setPadding(24, 48, 24, 24); setTextIsSelectable(true)
+            }
+            setContentView(ScrollView(this).apply { addView(tv) })
+        } catch (_: Throwable) {}
     }
 }

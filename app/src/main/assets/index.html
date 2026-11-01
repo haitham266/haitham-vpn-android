@@ -233,7 +233,7 @@ const vpn = {
       const u = server.user || 'vpn', p = server.pass || 'vpn';
       if (/^\s*auth-user-pass\s*$/m.test(ovpn)) ovpn = ovpn.replace(/^\s*auth-user-pass\s*$/m, `<auth-user-pass>\n${u}\n${p}\n</auth-user-pass>`);
       vpn.__connRes = res;
-      vpn.__connTo = setTimeout(() => { if (vpn.__connRes) { const r = vpn.__connRes; vpn.__connRes = null; try { A.disconnect(); } catch {} r({ ok: false, error: 'TIMEOUT' }); } }, 35000);
+      vpn.__connTo = setTimeout(() => { if (vpn.__connRes) { const r = vpn.__connRes; vpn.__connRes = null; try { A.disconnect(); } catch {} r({ ok: false, error: 'TIMEOUT' }); } }, 90000);
       try { A.connect(ovpn, server.country || server.host || 'VPN'); }
       catch (e) { clearTimeout(vpn.__connTo); vpn.__connRes = null; res({ ok: false, error: 'BRIDGE' }); }
     });
@@ -298,7 +298,7 @@ const ERR = {
   ENGINE_MISSING: ['يحتاج التطبيق محرك OpenVPN for Android (مجاني من المتجر). ثبّته مرة واحدة ثم ارجع واضغط اتصال.', 'تثبيت المحرك', () => vpn.installEngine()],
   NO_NET: ['تعذّر تحميل السيرفرات. تأكد من اتصالك بالإنترنت واضغط تحديث ⟳.', null],
   EMPTY: ['القائمة فارغة حالياً. اضغط تحديث ⟳ بعد قليل.', null],
-  PERMISSION: ['لازم تسمح للتطبيق بإنشاء VPN. اضغط اتصال ووافق على الرسائل.', null],
+  PERMISSION: ['ما تمت الموافقة. اضغط اتصال مرة ثانية، وفي نافذة OpenVPN اختر «السماح/OK». لو اللمس ما يشتغل فيها، أوقف أي تطبيق فلتر شاشة أو تسجيل شاشة مؤقتاً.', null],
   AUTH_FAILED: ['فشل التحقق من هذا السيرفر. جرب غيره.', null],
   TIMEOUT: ['السيرفر ما رد. ننتقل لغيره...', null],
   FAILED: ['تعذّر الاتصال بهذا السيرفر.', null],
@@ -433,6 +433,7 @@ async function supervise(preferred) {
         if (r.ok) return;
         if (r.error === 'PERMISSION') { S.keepOn = false; showErr('PERMISSION'); return; }
         if (r.error === 'ENGINE_MISSING') { S.keepOn = false; showErr('ENGINE_MISSING'); return; }
+        if (/^(API|LAUNCH)/.test(r.error || '')) { S.keepOn = false; showErr(r.error); return; }
       }
       round++;
       if (round % 2 === 0) await load(true);

@@ -1,27 +1,25 @@
 package com.haitham.vpn
 
-import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.net.Uri
 import android.os.IBinder
-import android.os.RemoteException
-import de.blinkt.openvpn.api.APIVpnProfile
 import de.blinkt.openvpn.api.IOpenVPNAPIService
 import de.blinkt.openvpn.api.IOpenVPNStatusCallback
+import java.util.concurrent.Executors
 
 /**
- * يتحكّم بمحرك "OpenVPN for Android" المثبّت عبر واجهته الرسمية (AIDL).
- * تطبيقنا يبقى خفيفاً بلا كود native؛ المحرك يقوم بالاتصال الفعلي.
+ * يتحكّم بمحرك "OpenVPN for Android" عبر واجهته الرسمية (AIDL).
+ * - لا يطلب أي موافقة عند الإقلاع؛ فقط عند الضغط على اتصال.
+ * - كل نداءات binder تُنفّذ في خيط خلفي واحد، وكل الأخطاء ممسوكة.
  */
 class ExternalVpn(private val ctx: Context) {
 
     companion object {
         const val OPENVPN_PACKAGE = "de.blinkt.openvpn"
         const val API_ACTION = "de.blinkt.openvpn.api.IOpenVPNAPIService"
-        const val MARKET_URL = "https://play.google.com/store/apps/details?id=de.blinkt.openvpn"
     }
 
     interface Listener {
@@ -30,8 +28,10 @@ class ExternalVpn(private val ctx: Context) {
     }
 
     var listener: Listener? = null
-    private var api: IOpenVPNAPIService? = null
+    @Volatile private var api: IOpenVPNAPIService? = null
+    @Volatile private var callbackRegistered = false
     private var bound = false
+    private val worker = Executors.newSingleThreadExecutor()
 
     private val callback = object : IOpenVPNStatusCallback.Stub() {
         override fun newStatus(uuid: String?, state: String?, message: String?, level: String?) {
@@ -42,70 +42,87 @@ class ExternalVpn(private val ctx: Context) {
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             api = IOpenVPNAPIService.Stub.asInterface(service)
-            // نداءات binder متزامنة — نشغّلها خارج الخيط الرئيسي لتفادي التجمّد
-            Thread {
-                try {
-                    val i = api?.prepare(ctx.packageName)
-                    if (i != null) {
-                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        pendingPermission?.invoke(i)
-                    } else {
-                        api?.registerStatusCallback(callback)
-                        onReady?.invoke()
-                    }
-                } catch (_: Exception) {}
-            }.start()
+            // لو التطبيق مسموح له مسبقاً، سجّل مستقبل الحالة بصمت
+            worker.execute { tryRegisterCallback() }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
-            api = null; listener?.onServiceGone()
+            api = null; callbackRegistered = false
+            listener?.onServiceGone()
         }
     }
 
-    private var onReady: (() -> Unit)? = null
-    private var pendingPermission: ((Intent) -> Unit)? = null
-
-    /** يتحقق إن كان محرك OpenVPN مثبتاً. */
     fun isEngineInstalled(): Boolean = try {
         ctx.packageManager.getPackageInfo(OPENVPN_PACKAGE, 0); true
-    } catch (_: Exception) { false }
+    } catch (_: Throwable) { false }
 
-    /** يربط الخدمة. onReady عند الجاهزية، onNeedPermission لو طلب موافقة. */
-    fun bind(onReady: () -> Unit, onNeedPermission: (Intent) -> Unit) {
-        this.onReady = onReady
-        this.pendingPermission = onNeedPermission
-        if (!isEngineInstalled()) { listener?.onServiceGone(); return }
+    fun isBound(): Boolean = api != null
+
+    /** يربط الخدمة فقط (بدون أي طلب موافقة). */
+    fun bind() {
+        if (bound || !isEngineInstalled()) return
         val intent = Intent(API_ACTION).apply { setPackage(OPENVPN_PACKAGE) }
-        bound = try { ctx.bindService(intent, conn, Context.BIND_AUTO_CREATE) } catch (_: Exception) { false }
+        bound = try { ctx.bindService(intent, conn, Context.BIND_AUTO_CREATE) } catch (_: Throwable) { false }
     }
 
-    /** يُستدعى بعد رجوع المستخدم من شاشة الموافقة. */
-    fun onPermissionGranted() {
-        try { api?.registerStatusCallback(callback); onReady?.invoke() } catch (_: RemoteException) {}
+    private fun tryRegisterCallback() {
+        if (callbackRegistered) return
+        try {
+            val a = api ?: return
+            if (a.prepare(ctx.packageName) == null) {
+                a.registerStatusCallback(callback)
+                callbackRegistered = true
+            }
+        } catch (_: Throwable) { }
     }
 
-    /** يطلب إذن نظام الـ VPN مسبقاً إن لزم. */
-    fun prepareVpnService(): Intent? = try { api?.prepareVPNService() } catch (_: RemoteException) { null }
+    /**
+     * يجهّز الاتصال في الخلفية ويعيد النتيجة عبر onResult على الخيط الخلفي:
+     *  - consent: Intent لموافقة واجهة OpenVPN (يُفتح من الـ Activity)
+     *  - vpnPerm: Intent لإذن نظام الـ VPN
+     *  - null/null: جاهز، وتم بدء الاتصال
+     */
+    fun prepareAndStart(config: String, onResult: (consent: Intent?, vpnPerm: Intent?, error: String?) -> Unit) {
+        worker.execute {
+            try {
+                // انتظر الربط حتى 5 ثوانٍ
+                var waited = 0
+                while (api == null && waited < 5000) { Thread.sleep(100); waited += 100 }
+                val a = api ?: run { onResult(null, null, "ENGINE_NOT_BOUND"); return@execute }
 
-    /** يبدأ الاتصال من إعداد .ovpn نصّي (الشهادات والبيانات مضمّنة داخله). */
-    fun start(inlineConfig: String): Boolean = try {
-        api?.startVPN(inlineConfig); true
-    } catch (e: RemoteException) { false }
+                val consent = a.prepare(ctx.packageName)
+                if (consent != null) { onResult(consent, null, null); return@execute }
 
-    fun disconnect() { try { api?.disconnect() } catch (_: RemoteException) {} }
+                tryRegisterCallback()
+
+                val perm = a.prepareVPNService()
+                if (perm != null) { onResult(null, perm, null); return@execute }
+
+                a.startVPN(config)
+                onResult(null, null, null)
+            } catch (t: Throwable) {
+                onResult(null, null, "API: ${t.javaClass.simpleName}: ${t.message}")
+            }
+        }
+    }
+
+    fun disconnect() {
+        worker.execute { try { api?.disconnect() } catch (_: Throwable) { } }
+    }
 
     fun unbind() {
-        try { api?.unregisterStatusCallback(callback) } catch (_: Exception) {}
-        if (bound) { try { ctx.unbindService(conn) } catch (_: Exception) {}; bound = false }
+        worker.execute { try { if (callbackRegistered) api?.unregisterStatusCallback(callback) } catch (_: Throwable) { } }
+        if (bound) { try { ctx.unbindService(conn) } catch (_: Throwable) { }; bound = false }
     }
 
-    /** يفتح متجر تثبيت محرك OpenVPN. */
     fun openEngineInstall() {
         try {
-            val i = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$OPENVPN_PACKAGE"))
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(i)
-        } catch (_: Exception) {
-            val i = Intent(Intent.ACTION_VIEW, Uri.parse(MARKET_URL))
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(i)
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$OPENVPN_PACKAGE"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {
+            try {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$OPENVPN_PACKAGE"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Throwable) { }
         }
     }
 }
