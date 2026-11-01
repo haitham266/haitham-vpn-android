@@ -1,0 +1,69 @@
+name: Build Haitham VPN APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:   # يسمح بالتشغيل اليدوي من تبويب Actions
+
+permissions:
+  contents: write      # لإنشاء Release ورفع الـ APK
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Generate signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/haitham.jks" \
+            -storepass haitham123 -keypass haitham123 \
+            -alias haitham -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Haitham VPN, OU=Mobile, O=Haitham, L=Sanaa, C=YE"
+
+      - name: Build release APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/haitham.jks
+          KEYSTORE_PASSWORD: haitham123
+          KEY_ALIAS: haitham
+          KEY_PASSWORD: haitham123
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Locate APK
+        id: apk
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "Built: $APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HaithamVPN-release
+          path: ${{ steps.apk.outputs.path }}
+
+      - name: Publish to Release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Haitham VPN v1.0.0
+          files: ${{ steps.apk.outputs.path }}
+          fail_on_unmatched_files: false

@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Haitham VPN</title>
+<style>
+:root{
+  --bg:#0b1020; --bg2:#121a33; --card:#17213f; --card2:#1d2a50; --line:#26355f;
+  --txt:#eef2ff; --mut:#8e9cc4; --acc:#1f9bff; --acc2:#00d4a6; --warn:#ffb020; --bad:#ff5470;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--txt);font-family:"Segoe UI","Tahoma",system-ui,sans-serif;overflow:hidden;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input{font:inherit;color:inherit}
+.app{height:100%;display:flex;flex-direction:column;background:radial-gradient(120% 60% at 50% 0%,#18306b 0%,var(--bg) 60%)}
+/* title bar */
+.tb{height:38px;display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 6px;-webkit-app-region:drag;flex:none}
+.tb .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;letter-spacing:.3px}
+.tb .brand img{width:20px;height:20px}
+.tb .ctl{display:flex;gap:2px;-webkit-app-region:no-drag}
+.tb .ctl button{width:34px;height:28px;border-radius:6px;color:var(--mut);font-size:15px}
+.tb .ctl button:hover{background:#ffffff14;color:var(--txt)}
+.tb .ctl .x:hover{background:var(--bad);color:#fff}
+.view{flex:1;overflow:auto;padding:6px 18px 18px;display:none}
+.view.on{display:block}
+.view::-webkit-scrollbar{width:6px}.view::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+/* home */
+.status{text-align:center;margin-top:8px}
+.status .lbl{font-size:13px;color:var(--mut)}
+.status .st{font-size:22px;font-weight:700;margin-top:4px}
+.status .timer{font-variant-numeric:tabular-nums;font-size:15px;color:var(--mut);margin-top:4px;direction:ltr;min-height:20px}
+.powerwrap{display:flex;justify-content:center;margin:26px 0 22px}
+.power{width:190px;height:190px;border-radius:50%;position:relative;display:grid;place-items:center;
+  background:radial-gradient(circle at 50% 40%,#2a3a6e,#141d3b);box-shadow:0 0 0 10px #ffffff08,0 0 0 22px #ffffff05,0 20px 50px #0008;transition:.3s}
+.power svg{width:72px;height:72px;stroke:#9fb0e0;transition:.3s}
+.power:hover{transform:scale(1.02)}
+.power.connected{background:radial-gradient(circle at 50% 40%,#13c49b,#0a7f6b);box-shadow:0 0 0 10px #00d4a622,0 0 0 22px #00d4a611,0 0 60px #00d4a655}
+.power.connected svg{stroke:#fff}
+.power.connecting::after{content:"";position:absolute;inset:-12px;border-radius:50%;border:3px solid transparent;border-top-color:var(--acc);border-left-color:var(--acc);animation:spin 1s linear infinite}
+.power.connecting svg{stroke:var(--acc)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;align-items:center;gap:12px;cursor:pointer;transition:.15s}
+.loc:hover{background:var(--card2)}
+.loc .meta{flex:1;min-width:0}
+.loc .t{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.loc .s{font-size:12px;color:var(--mut);margin-top:2px;direction:ltr;text-align:right}
+.chev{color:var(--mut);font-size:18px}
+.flag{width:34px;height:24px;border-radius:4px;object-fit:cover;flex:none;background:#2a3762;display:grid;place-items:center;font-size:11px;font-weight:700;color:#cfd8ff;overflow:hidden}
+.flag.big{width:40px;height:28px}
+.smart{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;font-size:17px;flex:none}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.stat .k{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px}
+.stat .v{font-size:17px;font-weight:700;margin-top:4px;direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.stat .v small{font-size:11px;color:var(--mut);font-weight:500}
+.ipcard{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.ipcard .ip{direction:ltr;font-weight:600}
+.err{margin-top:12px;background:#ff547018;border:1px solid #ff547055;color:#ffc2cd;border-radius:12px;padding:10px 12px;font-size:13px;display:none;line-height:1.6}
+.err.on{display:block}
+.err button{margin-top:8px;background:var(--bad);color:#fff;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:600}
+/* servers */
+.hdr{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
+.hdr h2{font-size:18px;flex:1}
+.iconbtn{width:34px;height:34px;border-radius:10px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:15px}
+.iconbtn:hover{background:var(--card2)}
+.iconbtn.spin span{display:inline-block;animation:spin 1s linear infinite}
+.search{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;outline:none;margin-bottom:10px}
+.search:focus{border-color:var(--acc)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:8px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:13px;color:var(--mut)}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.country{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden}
+.crow{display:flex;align-items:center;gap:12px;padding:12px;cursor:pointer}
+.crow:hover{background:var(--card2)}
+.crow .n{flex:1;font-weight:600;font-size:14px}
+.crow .c{font-size:12px;color:var(--mut)}
+.slist{display:none;border-top:1px solid var(--line)}
+.country.open .slist{display:block}
+.country.open .chev{transform:rotate(-90deg)}
+.srow{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 14px;cursor:pointer;font-size:13px;border-bottom:1px solid #ffffff08}
+.srow:last-child{border-bottom:0}
+.srow:hover{background:#ffffff08}
+.srow.active{background:#00d4a614}
+.srow .h{flex:1;direction:ltr;text-align:right;color:#cdd6f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:10px;padding:2px 6px;border-radius:5px;background:#ffffff12;color:var(--mut);direction:ltr}
+.bars{display:flex;gap:2px;align-items:flex-end;height:14px;direction:ltr}
+.bars i{width:4px;background:#ffffff22;border-radius:1px}
+.bars i:nth-child(1){height:5px}.bars i:nth-child(2){height:9px}.bars i:nth-child(3){height:14px}
+.bars.g3 i{background:var(--acc2)}.bars.g2 i:nth-child(-n+2){background:var(--warn)}.bars.g1 i:nth-child(1){background:var(--bad)}
+.ms{width:52px;text-align:left;color:var(--mut);direction:ltr;font-size:12px}
+.empty{color:var(--mut);text-align:center;padding:30px 10px;font-size:13px;line-height:1.8}
+.addbtn{width:100%;padding:12px;border-radius:12px;border:1px dashed #3b4f8a;color:#b9c6f0;margin-bottom:10px;font-weight:600}
+.addbtn:hover{background:#ffffff08}
+.del{color:var(--mut);padding:4px 8px;border-radius:6px}
+.del:hover{background:var(--bad);color:#fff}
+/* settings */
+.set{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+.set .r{display:flex;align-items:center;justify-content:space-between;padding:14px;border-bottom:1px solid #ffffff0a;gap:10px}
+.set .r:last-child{border-bottom:0}
+.set .r .d{font-size:12px;color:var(--mut);margin-top:3px}
+.sw{width:42px;height:24px;border-radius:12px;background:#33416e;position:relative;flex:none;transition:.2s}
+.sw::after{content:"";position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}
+.sw.on{background:var(--acc2)}.sw.on::after{right:21px}
+.linkbtn{color:var(--acc);font-weight:600;font-size:13px}
+.about{text-align:center;color:var(--mut);font-size:12px;margin-top:16px;line-height:1.8}
+/* nav */
+.nav{flex:none;display:flex;background:#0d1430;border-top:1px solid var(--line);padding:6px}
+.nav button{flex:1;padding:8px 0 6px;border-radius:10px;color:var(--mut);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.nav button .i{font-size:18px}
+.nav button.on{color:var(--acc);background:#1f9bff14}
+/* modal */
+.modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal.on{display:flex}
+.box{background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:20px;width:100%;max-width:360px}
+.box h3{font-size:17px;margin-bottom:8px}
+.box p{font-size:13px;color:var(--mut);line-height:1.7;margin-bottom:14px}
+.box input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;outline:none;direction:ltr}
+.box .acts{display:flex;gap:8px;margin-top:6px}
+.btn{flex:1;padding:11px;border-radius:11px;font-weight:600;background:var(--card2)}
+.btn.p{background:linear-gradient(135deg,var(--acc),#3b6bff);color:#fff}
+.prog{height:8px;background:var(--card);border-radius:4px;overflow:hidden;margin:10px 0}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:.2s}
+</style>
+
+</head>
+<body>
+<div class="app">
+  <div class="tb" style="-webkit-app-region:auto;padding-top:calc(6px + env(safe-area-inset-top))">
+    <div class="brand"><img src="icon.png" alt=""> Haitham VPN</div>
+    <div class="ctl"></div>
+  </div>
+
+  <section class="view on" id="v-home">
+    <div class="status">
+      <div class="lbl">حالة الاتصال</div>
+      <div class="st" id="stText">غير متصل</div>
+      <div class="timer" id="timer"></div>
+    </div>
+    <div class="powerwrap">
+      <button class="power" id="power" title="اتصال / قطع">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+      </button>
+    </div>
+    <div class="loc" id="locCard" onclick="go('servers')">
+      <div id="locFlag"><div class="smart">⚡</div></div>
+      <div class="meta"><div class="t" id="locName">الاتصال الذكي (أسرع سيرفر)</div><div class="s" id="locSub">اختيار تلقائي</div></div>
+      <div class="chev">‹</div>
+    </div>
+    <div class="err" id="errBox"></div>
+    <div class="stats">
+      <div class="stat"><div class="k">⬇ التحميل</div><div class="v" id="down">0 <small>KB/s</small></div></div>
+      <div class="stat"><div class="k">⬆ الرفع</div><div class="v" id="up">0 <small>KB/s</small></div></div>
+      <div class="stat"><div class="k">إجمالي التحميل</div><div class="v" id="tin">0 <small>MB</small></div></div>
+      <div class="stat"><div class="k">إجمالي الرفع</div><div class="v" id="tout">0 <small>MB</small></div></div>
+    </div>
+    <div class="ipcard"><span>عنوان IP الظاهر</span><span class="ip" id="ipTxt">...</span></div>
+  </section>
+
+  <section class="view" id="v-servers">
+    <div class="hdr"><h2>السيرفرات</h2><button class="iconbtn" id="refBtn" title="تحديث"><span>⟳</span></button></div>
+    <input class="search" id="q" placeholder="ابحث عن دولة...">
+    <div class="tabs">
+      <button class="on" data-t="all">الكل</button>
+      <button data-t="fast">الأسرع</button>
+    </div>
+    <div id="slist"><div class="empty">جاري تحميل السيرفرات...</div></div>
+  </section>
+
+  <section class="view" id="v-settings">
+    <div class="hdr"><h2>الإعدادات</h2></div>
+    <div class="set">
+      <div class="r"><div><div>البقاء متصلاً دائماً</div><div class="d">إذا انقطع سيرفر ينتقل تلقائياً لأقرب سيرفر ولا يتوقف</div></div><button class="sw" data-k="smartConnect"></button></div>
+      <div class="r"><div><div>اتصال تلقائي عند الفتح</div><div class="d">يتصل بآخر سيرفر استخدمته</div></div><button class="sw" data-k="autoConnect"></button></div>
+    </div>
+    <div class="set">
+      <div class="r"><div><div>البروتوكول المفضل</div><div class="d" id="protoD">أي بروتوكول</div></div>
+        <div class="tabs" style="margin:0;width:150px"><button data-p="any">الكل</button><button data-p="UDP">UDP</button><button data-p="TCP">TCP</button></div></div>
+      <div class="r"><div><div>محرك الاتصال</div><div class="d">OpenVPN مدمج ✓</div></div></div>
+    </div>
+    <div class="about">Haitham VPN v1.0.0<br>السيرفرات العامة من مشروع VPN Gate (جامعة تسوكوبا)<br>القائمة تُسحب من GitHub وتُحدّث تلقائياً</div>
+  </section>
+
+  <nav class="nav">
+    <button class="on" data-v="home"><span class="i">⏻</span>الرئيسية</button>
+    <button data-v="servers"><span class="i">🌐</span>السيرفرات</button>
+    <button data-v="settings"><span class="i">⚙</span>الإعدادات</button>
+  </nav>
+</div>
+<div class="modal" id="modal"><div class="box" id="mbox"></div></div>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+let S = { state: 'disconnected', servers: [], custom: [], selected: null, settings: {}, since: 0, tab: 'all', q: '', keepOn: false, reconnecting: false };
+let tick = null;
+
+// ---------- native bridge ----------
+const __hub = {}; let __rid = 0;
+const __listeners = {};
+function waitReq(starter) { return new Promise((res) => { const id = 'r' + (++__rid); __hub[id] = res; starter(id); }); }
+window.__native = (channel, json) => {
+  let d = {}; try { d = JSON.parse(json || '{}'); } catch {}
+  if (channel === 'servers:result' || channel === 'ip:result') {
+    const cb = __hub[d.reqId]; if (cb) { delete __hub[d.reqId]; cb(d); } return;
+  }
+  if (channel === 'vpn:state') {
+    if (vpn.__connRes) {
+      if (d.state === 'connected') { const r = vpn.__connRes; vpn.__connRes = null; clearTimeout(vpn.__connTo); r({ ok: true }); }
+      else if (d.state === 'disconnected') { const r = vpn.__connRes; vpn.__connRes = null; clearTimeout(vpn.__connTo); r({ ok: false, error: d.error || 'FAILED' }); }
+    }
+  }
+  const h = __listeners[channel]; if (h) try { h(d); } catch (e) {}
+};
+
+const A = window.Android || {};
+const vpn = {
+  async getServers(force) {
+    let cache = null; try { cache = JSON.parse(localStorage.getItem('srvCache') || 'null'); } catch {}
+    const fresh = cache && (Date.now() - cache.time < 30 * 60 * 1000);
+    if (!force && fresh) return { servers: cache.list, custom: [], error: null };
+    let r; try { r = await waitReq((id) => A.fetchServers(id)); } catch { r = {}; }
+    if (!r.csv) return { servers: cache ? cache.list : [], custom: [], error: 'NO_NET' };
+    const list = parseVpnGate(r.csv);
+    if (list.length) try { localStorage.setItem('srvCache', JSON.stringify({ time: Date.now(), list })); } catch {}
+    return { servers: list, custom: [], error: list.length ? null : 'EMPTY' };
+  },
+  connect(server) {
+    return new Promise((res) => {
+      let ovpn = '';
+      try { ovpn = decodeURIComponent(escape(atob(server.config))); } catch (e) { try { ovpn = atob(server.config); } catch {} }
+      if (!ovpn) { res({ ok: false, error: 'CONFIG' }); return; }
+      // تضمين بيانات الدخول (سيرفرات VPN Gate تستخدم vpn/vpn) داخل الإعداد
+      const u = server.user || 'vpn', p = server.pass || 'vpn';
+      if (/^\s*auth-user-pass\s*$/m.test(ovpn)) ovpn = ovpn.replace(/^\s*auth-user-pass\s*$/m, `<auth-user-pass>\n${u}\n${p}\n</auth-user-pass>`);
+      vpn.__connRes = res;
+      vpn.__connTo = setTimeout(() => { if (vpn.__connRes) { const r = vpn.__connRes; vpn.__connRes = null; try { A.disconnect(); } catch {} r({ ok: false, error: 'TIMEOUT' }); } }, 35000);
+      try { A.connect(ovpn, server.country || server.host || 'VPN'); }
+      catch (e) { clearTimeout(vpn.__connTo); vpn.__connRes = null; res({ ok: false, error: 'BRIDGE' }); }
+    });
+  },
+  disconnect() { try { A.disconnect(); } catch {} return Promise.resolve({ ok: true }); },
+  status() { return Promise.resolve({ state: 'disconnected' }); },
+  checkEngine() { try { return Promise.resolve({ installed: !!A.engineInstalled(), admin: true }); } catch { return Promise.resolve({ installed: true, admin: true }); } },
+  installEngine() { try { A.installEngine(); } catch {} },
+  async publicIp() {
+    try { const r = await waitReq((id) => A.publicIp(id)); const j = JSON.parse(r.data || '{}'); return { ip: j.ip, country: j.country, cc: (j.country_code || '').toLowerCase() }; }
+    catch { return {}; }
+  },
+  getSettings() { try { return Promise.resolve(JSON.parse(A.getSettings() || '{}')); } catch { return Promise.resolve({}); } },
+  setSettings(patch) { S.settings = Object.assign(S.settings || {}, patch); try { A.setSettings(JSON.stringify(S.settings)); } catch {} return Promise.resolve(S.settings); },
+  on(ch, cb) { __listeners[ch] = cb; },
+};
+
+// ---------- VPN Gate CSV parser (identical to desktop) ----------
+function parseCsvLine(line) {
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur); return out;
+}
+function parseVpnGate(text) {
+  const servers = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line.startsWith('*') || line.startsWith('#')) continue;
+    const f = parseCsvLine(line);
+    if (f.length < 15 || !f[14]) continue;
+    let cfg; try { cfg = decodeURIComponent(escape(atob(f[14]))); } catch { try { cfg = atob(f[14]); } catch { continue; } }
+    const proto = /^\s*proto\s+tcp/m.test(cfg) ? 'TCP' : 'UDP';
+    servers.push({
+      id: 'vg-' + f[0] + '-' + f[1], source: 'public',
+      host: f[0], ip: f[1], score: +f[2] || 0, ping: +f[3] || 0, speed: +f[4] || 0,
+      country: f[5], cc: (f[6] || '').toLowerCase(), proto, config: f[14],
+    });
+  }
+  return servers;
+}
+
+// ---------- helpers ----------
+function flagEl(cc, big) {
+  const d = document.createElement('div'); d.className = 'flag' + (big ? ' big' : '');
+  if (!cc) { d.textContent = '★'; return d; }
+  const img = document.createElement('img'); img.className = d.className;
+  img.src = `https://flagcdn.com/w80/${cc}.png`; img.alt = cc.toUpperCase();
+  img.onerror = () => { d.textContent = cc.toUpperCase(); img.replaceWith(d); };
+  return img;
+}
+function fmtBytes(b) { if (b < 1048576) return [(b / 1024).toFixed(0), 'KB']; if (b < 1073741824) return [(b / 1048576).toFixed(1), 'MB']; return [(b / 1073741824).toFixed(2), 'GB']; }
+function fmtRate(b) { const kb = b / 1024; return kb >= 1024 ? [(kb / 1024).toFixed(2), 'MB/s'] : [kb.toFixed(0), 'KB/s']; }
+function setV(el, [n, u]) { el.innerHTML = `${n} <small>${u}</small>`; }
+function pingBars(p) { const g = p && p < 80 ? 3 : p && p < 180 ? 2 : 1; return `<span class="bars g${g}"><i></i><i></i><i></i></span>`; }
+
+const ERR = {
+  ENGINE_MISSING: ['يحتاج التطبيق محرك OpenVPN for Android (مجاني من المتجر). ثبّته مرة واحدة ثم ارجع واضغط اتصال.', 'تثبيت المحرك', () => vpn.installEngine()],
+  NO_NET: ['تعذّر تحميل السيرفرات. تأكد من اتصالك بالإنترنت واضغط تحديث ⟳.', null],
+  EMPTY: ['القائمة فارغة حالياً. اضغط تحديث ⟳ بعد قليل.', null],
+  PERMISSION: ['لازم تسمح للتطبيق بإنشاء VPN. اضغط اتصال ووافق على الرسائل.', null],
+  AUTH_FAILED: ['فشل التحقق من هذا السيرفر. جرب غيره.', null],
+  TIMEOUT: ['السيرفر ما رد. ننتقل لغيره...', null],
+  FAILED: ['تعذّر الاتصال بهذا السيرفر.', null],
+};
+function showErr(code) {
+  const box = $('#errBox');
+  if (!code) { box.classList.remove('on'); return; }
+  const e = ERR[code] || [String(code), null];
+  box.innerHTML = ''; const t = document.createElement('div'); t.textContent = e[0]; box.appendChild(t);
+  if (e[1]) { const b = document.createElement('button'); b.textContent = e[1]; b.onclick = e[2]; box.appendChild(b); }
+  box.classList.add('on');
+}
+
+// ---------- navigation ----------
+function go(v) { $$('.view').forEach((x) => x.classList.toggle('on', x.id === 'v-' + v)); $$('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); }
+$$('.nav button').forEach((b) => (b.onclick = () => go(b.dataset.v)));
+
+// ---------- state ----------
+function renderState() {
+  const reconn = S.reconnecting && S.state !== 'connected';
+  const p = $('#power'); p.className = 'power ' + (S.state === 'connected' ? 'connected' : (S.state === 'connecting' || S.state === 'disconnecting' || reconn ? 'connecting' : S.state));
+  $('#stText').textContent = reconn && S.state !== 'connecting' ? 'جاري إعادة الاتصال...' : { connected: 'متصل ومحمي', connecting: 'جاري الاتصال...', disconnecting: 'جاري الفصل...', disconnected: 'غير متصل' }[S.state];
+  $('#stText').style.color = S.state === 'connected' ? 'var(--acc2)' : (reconn ? 'var(--warn)' : '');
+  clearInterval(tick);
+  if (S.state === 'connected' && S.since) {
+    const upd = () => { const s = Math.floor((Date.now() - S.since) / 1000); $('#timer').textContent = [s / 3600, (s % 3600) / 60, s % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':'); };
+    upd(); tick = setInterval(upd, 1000);
+  } else { $('#timer').textContent = ''; if (S.state === 'disconnected') { setV($('#down'), ['0', 'KB/s']); setV($('#up'), ['0', 'KB/s']); } }
+  renderLoc();
+  $$('.srow').forEach((r) => r.classList.toggle('active', S.state === 'connected' && S.active && r.dataset.id === S.active.id));
+}
+function renderLoc() {
+  const s = ((S.state !== 'disconnected' || S.reconnecting) && S.active) ? S.active : S.selected;
+  const f = $('#locFlag'); f.innerHTML = '';
+  if (!s) { f.innerHTML = '<div class="smart">⚡</div>'; $('#locName').textContent = 'الاتصال الذكي (أسرع سيرفر)'; $('#locSub').textContent = 'Auto'; }
+  else { f.appendChild(flagEl(s.cc, true)); $('#locName').textContent = s.country || s.host || ''; $('#locSub').textContent = `${s.host || ''} · ${s.proto || ''}${s.ping ? ' · ' + s.ping + 'ms' : ''}`; }
+}
+
+// ---------- server list ----------
+function filtered() {
+  const pr = S.settings.protocol || 'any';
+  let list = S.servers.filter((s) => pr === 'any' || s.proto === pr);
+  if (S.q) { const q = S.q.toLowerCase(); list = list.filter((s) => (s.country + ' ' + s.cc + ' ' + s.host).toLowerCase().includes(q)); }
+  return list;
+}
+function bestServers() { return filtered().slice().sort((a, b) => b.score - a.score); }
+function srow(s) {
+  const r = document.createElement('div'); r.className = 'srow'; r.dataset.id = s.id;
+  const speed = s.speed ? (s.speed / 1e6).toFixed(0) + ' Mbps' : '';
+  r.innerHTML = `${pingBars(s.ping)}<span class="h"></span><span class="tag">${s.proto}</span><span class="ms">${s.ping ? s.ping + 'ms' : speed}</span>`;
+  r.querySelector('.h').textContent = `${s.host} · ${speed}`;
+  r.onclick = (e) => { e.stopPropagation(); pick(s, true); };
+  return r;
+}
+function renderServers() {
+  const box = $('#slist'); box.innerHTML = '';
+  const list = filtered();
+  if (!list.length) { box.innerHTML = `<div class="empty">${S.loadErr ? 'تعذّر تحميل السيرفرات. اضغط تحديث ⟳' : 'لا توجد نتائج'}</div>`; return; }
+  if (S.tab === 'fast') {
+    const c = document.createElement('div'); c.className = 'country open';
+    const sl = document.createElement('div'); sl.className = 'slist'; sl.style.borderTop = '0';
+    bestServers().slice(0, 30).forEach((s) => { const r = srow(s); r.prepend(flagEl(s.cc)); sl.appendChild(r); });
+    c.appendChild(sl); box.appendChild(c);
+  } else {
+    const sm = document.createElement('div'); sm.className = 'country';
+    sm.innerHTML = '<div class="crow"><div class="smart">⚡</div><div class="n">الاتصال الذكي</div><span class="c">أسرع سيرفر تلقائياً</span></div>';
+    sm.onclick = () => pick(null, true); box.appendChild(sm);
+    const groups = {};
+    for (const s of list) (groups[s.cc] ||= { cc: s.cc, name: s.country, items: [] }).items.push(s);
+    Object.values(groups).sort((a, b) => b.items.length - a.items.length).forEach((g) => {
+      g.items.sort((a, b) => b.score - a.score);
+      const c = document.createElement('div'); c.className = 'country' + (S.q ? ' open' : '');
+      const row = document.createElement('div'); row.className = 'crow'; row.appendChild(flagEl(g.cc));
+      row.insertAdjacentHTML('beforeend', `<div class="n"></div><span class="c">${g.items.length} سيرفر</span><span class="chev">‹</span>`);
+      row.querySelector('.n').textContent = g.name; row.onclick = () => c.classList.toggle('open');
+      const sl = document.createElement('div'); sl.className = 'slist'; g.items.forEach((s) => sl.appendChild(srow(s)));
+      c.append(row, sl); box.appendChild(c);
+    });
+  }
+  renderState();
+}
+$$('#v-servers .tabs button').forEach((b) => (b.onclick = () => { $$('#v-servers .tabs button').forEach((x) => x.classList.toggle('on', x === b)); S.tab = b.dataset.t; renderServers(); }));
+$('#q').oninput = (e) => { S.q = e.target.value.trim(); renderServers(); };
+$('#refBtn').onclick = () => load(true);
+
+async function load(force) {
+  $('#refBtn').classList.add('spin');
+  try { const r = await vpn.getServers(force); S.servers = r.servers || []; S.loadErr = r.error; }
+  catch (e) { S.loadErr = 'NO_NET'; }
+  $('#refBtn').classList.remove('spin');
+  if (S.settings.lastServerId && !S.selected) S.selected = S.servers.find((s) => s.id === S.settings.lastServerId) || null;
+  renderServers(); renderLoc();
+}
+
+// ---------- connect supervisor (identical logic to desktop) ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let supervising = false;
+function buildQueue(pref) {
+  const best = bestServers(); const q = [], seen = new Set();
+  const add = (s) => { if (s && !seen.has(s.id)) { seen.add(s.id); q.push(s); } };
+  if (pref) {
+    add(best.find((x) => x.id === pref.id) || pref);
+    if (!S.settings.smartConnect) return q;
+    best.filter((x) => x.cc === pref.cc).sort((a, b) => (a.ping || 999) - (b.ping || 999)).forEach(add);
+  }
+  best.forEach(add);
+  return q;
+}
+function pick(s, connectNow) { S.selected = s; if (s) { S.settings.lastServerId = s.id; vpn.setSettings({ lastServerId: s.id }); } renderLoc(); go('home'); if (connectNow) doConnect(); }
+
+async function doConnect() {
+  showErr(null);
+  const eng = await vpn.checkEngine();
+  if (!eng.installed) { showErr('ENGINE_MISSING'); return; }
+  S.keepOn = true;
+  supervise(S.selected);
+}
+async function supervise(preferred) {
+  if (supervising) return;
+  supervising = true; S.reconnecting = true; renderState();
+  let round = 0;
+  try {
+    while (S.keepOn) {
+      let queue = buildQueue(preferred);
+      if (!queue.length) { await load(true); queue = buildQueue(preferred); }
+      if (!queue.length) { await sleep(5000); round++; continue; }
+      for (const s of queue) {
+        if (!S.keepOn) return;
+        S.active = s; renderLoc();
+        const r = await vpn.connect(s);
+        if (!S.keepOn) return;
+        if (r.ok) return;
+        if (r.error === 'PERMISSION') { S.keepOn = false; showErr('PERMISSION'); return; }
+        if (r.error === 'ENGINE_MISSING') { S.keepOn = false; showErr('ENGINE_MISSING'); return; }
+      }
+      round++;
+      if (round % 2 === 0) await load(true);
+      await sleep(1500);
+    }
+  } finally { supervising = false; if (S.state !== 'connected') { S.reconnecting = S.keepOn; renderState(); } }
+}
+
+$('#power').onclick = async () => {
+  if (S.keepOn || S.state === 'connected' || S.state === 'connecting') { S.keepOn = false; S.reconnecting = false; showErr(null); await vpn.disconnect(); S.state = 'disconnected'; renderState(); }
+  else { doConnect(); }
+};
+
+async function refreshIp() { $('#ipTxt').textContent = '...'; const r = await vpn.publicIp(); $('#ipTxt').textContent = r.ip ? `${r.ip}${r.country ? ' · ' + r.country : ''}` : 'غير معروف'; }
+
+vpn.on('vpn:state', (d) => {
+  const prev = S.state; S.state = d.state; S.since = d.state === 'connected' ? (S.since || Date.now()) : (d.state === 'disconnected' ? 0 : S.since);
+  if (d.state === 'connected') { S.since = S.since || Date.now(); S.reconnecting = false; showErr(null); setTimeout(refreshIp, 1500); }
+  if (d.state === 'disconnected') {
+    if (prev === 'connected') setTimeout(refreshIp, 1500);
+    if (S.keepOn && !supervising) { S.reconnecting = true; supervise(S.active); }
+    else if (!S.keepOn && d.error && !['TIMEOUT', 'FAILED', 'DROPPED'].includes(d.error)) showErr(d.error);
+  }
+  renderState();
+});
+vpn.on('vpn:stats', (d) => { setV($('#down'), fmtRate(d.rateDown || 0)); setV($('#up'), fmtRate(d.rateUp || 0)); setV($('#tin'), fmtBytes(d.bytesIn || 0)); setV($('#tout'), fmtBytes(d.bytesOut || 0)); });
+
+// ---------- settings ----------
+function renderSettings() {
+  $$('.sw').forEach((b) => { b.classList.toggle('on', !!S.settings[b.dataset.k]); b.onclick = async () => { await vpn.setSettings({ [b.dataset.k]: !S.settings[b.dataset.k] }); renderSettings(); }; });
+  $$('[data-p]').forEach((b) => { b.classList.toggle('on', (S.settings.protocol || 'any') === b.dataset.p); b.onclick = async () => { await vpn.setSettings({ protocol: b.dataset.p }); renderSettings(); renderServers(); }; });
+  $('#protoD').textContent = { any: 'أي بروتوكول', UDP: 'UDP (أسرع)', TCP: 'TCP (أثبت في الشبكات المقيدة)' }[S.settings.protocol || 'any'];
+}
+
+// ---------- init ----------
+(async () => {
+  S.settings = await vpn.getSettings();
+  if (S.settings.smartConnect === undefined) { S.settings.smartConnect = true; vpn.setSettings({ smartConnect: true }); }
+  renderSettings(); renderState(); refreshIp();
+  await load(false);
+  if (S.settings.autoConnect && S.state === 'disconnected') doConnect();
+})();
+
+</script>
+</body>
+</html>
