@@ -41,27 +41,47 @@ class MainActivity : AppCompatActivity() {
     @SuppressWarnings("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        web = WebView(this)
-        setContentView(web)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            cacheMode = WebSettings.LOAD_NO_CACHE
-        }
-        web.addJavascriptInterface(Bridge(), "Android")
-        web.loadUrl("file:///android_asset/index.html")
-
-        ev = ExternalVpn(this)
-        ev.listener = object : ExternalVpn.Listener {
-            override fun onStatus(state: String, level: String) = pushState(state, level)
-            override fun onServiceGone() {
-                push("vpn:state", JSONObject().put("state", "disconnected").put("error", "ENGINE_MISSING"))
+        // أي خطأ غير متوقّع يُعرض على الشاشة بدل أن يُغلق التطبيق
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> runOnUiThread { showFatal(e) } }
+        try {
+            web = WebView(this)
+            setContentView(web)
+            web.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                cacheMode = WebSettings.LOAD_NO_CACHE
             }
+            web.addJavascriptInterface(Bridge(), "Android")
+            web.loadUrl("file:///android_asset/index.html")
+
+            ev = ExternalVpn(this)
+            ev.listener = object : ExternalVpn.Listener {
+                override fun onStatus(state: String, level: String) = pushState(state, level)
+                override fun onServiceGone() {
+                    push("vpn:state", JSONObject().put("state", "disconnected").put("error", "ENGINE_MISSING"))
+                }
+            }
+            ev.bind(
+                onReady = { push("engine:ready", JSONObject().put("ok", true)) },
+                onNeedPermission = { intent -> runOnUiThread { apiConsent.launch(intent) } }
+            )
+        } catch (e: Throwable) {
+            showFatal(e)
         }
-        ev.bind(
-            onReady = { push("engine:ready", JSONObject().put("ok", true)) },
-            onNeedPermission = { intent -> runOnUiThread { apiConsent.launch(intent) } }
-        )
+    }
+
+    private fun showFatal(e: Throwable) {
+        try {
+            val tv = android.widget.TextView(this).apply {
+                text = "Haitham VPN - خطأ عند التشغيل\n\n" + android.util.Log.getStackTraceString(e)
+                setTextColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(0xFF0b1020.toInt())
+                textSize = 12f
+                setPadding(24, 48, 24, 24)
+                setTextIsSelectable(true)
+            }
+            setContentView(android.widget.ScrollView(this).apply { addView(tv) })
+        } catch (_: Throwable) {}
     }
 
     override fun onDestroy() { ev.unbind(); super.onDestroy() }
