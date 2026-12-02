@@ -1,3 +1,13 @@
+# Haitham VPN for Android
+
+**English** | [العربية](#haitham-vpn--android)
+
+An Android VPN app with an Arabic interface. It loads the public VPN Gate server list from a GitHub mirror and connects through the free, open-source OpenVPN for Android engine (package `de.blinkt.openvpn`), which you install once. If a server drops, it switches automatically to the nearest one.
+
+Public servers come from the VPN Gate project (University of Tsukuba, Japan). Haitham VPN is the interface and control layer only.
+
+---
+
 # Haitham VPN — Android
 
 تطبيق أندرويد بنفس فكرة نسخة الويندوز: يسحب قائمة سيرفرات VPN Gate من GitHub،
@@ -11,15 +21,14 @@
 
 ## خطوات البناء على GitHub (مجاناً)
 
-1. أنشئ مستودعاً جديداً **Private** باسم `haitham-vpn-android`.
-2. ارفع كل ملفات هذا المجلد إلى المستودع (Add file → Upload files، اسحب كل شيء، Commit).
+1. ارفع كل ملفات هذا المجلد إلى المستودع (Add file → Upload files، اسحب كل شيء، Commit).
    - تأكد أن المجلد `.github` رُفع (قد يخفيه بعض المتصفحات لأنه يبدأ بنقطة).
-3. افتح تبويب **Actions** في المستودع، ووافق على تشغيل الـ workflow إن طُلب.
-4. سيبدأ البناء تلقائياً (أو شغّله يدوياً: Actions → Build Haitham VPN APK → Run workflow).
-5. بعد انتهاء البناء (حوالي 3–6 دقائق):
+2. افتح تبويب **Actions** في المستودع، ووافق على تشغيل الـ workflow إن طُلب.
+3. سيبدأ البناء تلقائياً (أو شغّله يدوياً: Actions → Build Haitham VPN APK → Run workflow).
+4. بعد انتهاء البناء (حوالي 3–6 دقائق):
    - من تبويب **Releases** ستجد `HaithamVPN-release` فيه ملف `app-release.apk`.
    - أو من صفحة الـ workflow، قسم **Artifacts**.
-6. حمّل الـ APK على جوالك وثبّته (فعّل «تثبيت من مصادر غير معروفة» إن طُلب).
+5. حمّل الـ APK على جوالك وثبّته (فعّل «تثبيت من مصادر غير معروفة» إن طُلب).
 
 ## على الجوال (مرة واحدة)
 
@@ -43,3 +52,7 @@
   (مذكور في رأس الملفات).
 - يمكنك إضافة سيرفرك الخاص لاحقاً (OpenVPN على ميكروتيك/VPS) عبر استيراد ملف `.ovpn`
   في تطبيق OpenVPN for Android مباشرة.
+
+## الترخيص
+
+كود التطبيق بترخيص MIT (ملف LICENSE). الملفات داخل `de/blinkt/openvpn/api` هي واجهة OpenVPN الرسمية ولها ترخيصها الخاص (مذكور في رأس الملفات).
